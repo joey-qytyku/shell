@@ -1,0 +1,3 @@
+#!/bin/bash
+set -e
+clang ../../src/lex.c -ansi -Og -fstack-protect -DTESTING_SHELL90 -o test-lex

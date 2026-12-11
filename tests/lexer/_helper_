@@ -1,0 +1,8 @@
+function Pass {
+    ./test-lex $1
+    if [ $1 == 1 ]; then
+        echo 'Failed test'
+    fi
+}
+
+function Fail {}

@@ -1,0 +1,6 @@
+a.out
+*.o
+*.exe
+*.dll
+*.obj
+.DS_Store
