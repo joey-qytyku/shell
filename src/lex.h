@@ -34,7 +34,7 @@ enum {
    seq_patrn,  /* nocc_one_char_patrn or pattern subtoken */
    seq_int,    /* Sequence of nocc_int */
    seq_sym,    /* Sequence of nocc_any_sym_no_ds */
-   seq_str     /* Double quoted string. This is always part of a T_patrn */
+   seq_str     /* String literal. */
 };
 
 #define T_str    0U     /* Single quote "raw" string, always delimited */
@@ -55,10 +55,16 @@ enum {
 #define T_EOF    14U
 
 struct token {
-   unsigned short type:4
+   unsigned short type:4;
    unsigned short col:12;
    unsigned short line;
-   unsigned offset_or_match;
+   unsigned       hash; /* Calculated using FNV-style method */
+   unsigned       rel_off_or_match; /* relative */
+};
+
+struct program {
+   struct token*     tokens;
+   unsigned short*   token_text;
 };
 
 #endif /* S90_LEX */

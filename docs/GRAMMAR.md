@@ -1,5 +1,7 @@
 # Shell/90 grammar
 
+> TODO: switch to EBNF style.
+
 This is the conceptual token grammar of Shell/90. It is not meant to be used by lexer or parser generation software. The original BNF style is used because it has more equivalency to the implementation.
 
 Shell/90 is based on classifying subtokens using a context free grammar. That means a DFA with a stack can process all of it. They are regular languages, but a pushdown automaton is more efficient.
