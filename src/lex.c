@@ -60,9 +60,9 @@
 #define S (nocc_any_sym_no_ds>>8),
 #define P (nocc_one_char_patrn>>8),
 
-#define F (DIR_SEP == '/' ? nocc_ds : nocc_any_sym_no_ds>>8),
-#define B (DIR_SEP == '\\'? nocc_ds : nocc_any_sym_no_ds>>8),
-#define D (DIR_SEP == '.' ? nocc_ds : nocc_any_sym_no_ds>>8),
+#define F (DIR_SEP == '/' ? nocc_ds>>8 : nocc_any_sym_no_ds>>8),
+#define B (DIR_SEP == '\\'? nocc_ds>>8 : nocc_any_sym_no_ds>>8),
+#define D (DIR_SEP == '.' ? nocc_ds>>8 : nocc_any_sym_no_ds>>8),
 
 /* Single-character delimiter, REMOVE? */
 #define X nocc_delim,
@@ -137,6 +137,18 @@ static void lex_err(const char* fmt, ...)
    longjmp(g_restore_on_err, 1);
 }
 
+/* Hashes the token, does not include extended info, stops at nul */
+static unsigned hash(const unsigned short* data)
+{
+   unsigned hash = 5381;
+   unsigned c;
+
+   while (c = (*data++ & 0xFF)) {
+      hash = ((hash << 5) + hash) + c;
+   }
+   return hash;
+}
+
 /*
    Returns the character that is next to be examined.
    Can be called at any stage of the lexer once
@@ -150,6 +162,10 @@ static void lex_err(const char* fmt, ...)
 static unsigned short peek(void)
 {
    g_peeked_char = *g_read_head;
+   fprintf( stderr, "Peeked character (%x|%c)\n",
+            (g_peeked_char >> 8),
+            (g_peeked_char & 0xFF));
+   return g_peeked_char;
 }
 
 /*
@@ -167,11 +183,17 @@ static void eat(void)
    assert(g_peeked_char != 0);
 
    /* Disallow eating raw whitespace or newlines */
-   assert(g_peeked_char == '\n');
-   assert(g_peeked_char == ' ');
+   assert(g_peeked_char != '\n');
+   assert(g_peeked_char != ' ');
+
+   fprintf( stderr, "Ate character (%x|%c)\n",
+            (g_peeked_char >> 8),
+            g_peeked_char & 0xFF);
 
    /* Append the peeked character in the token text buffer. */
    *g_token_text_buff++ = g_peeked_char;
+
+   g_peeked_char = 0;
 
    /* Advance the read head, this is what peek() will return next */
    g_read_head++;
@@ -186,8 +208,11 @@ static void eat(void)
 */
 static void ignore(void)
 {
-   /* We cannot ignore EOF, obviously. It must be diagnosed when it occurs. */
+   /* Don't ignore EOF, and we set it to zero after eating to prevent
+      double eat, or eat/ignore. */
    assert(g_peeked_char != 0);
+
+   fprintf(stderr, "Ignoring %c", g_peeked_char & 0xFF);
 
    if (g_peeked_char == '\n') {
       g_line++;
@@ -199,6 +224,7 @@ static void ignore(void)
    g_peeked_char = 0;
 }
 
+#define SUBTOK_EMPTY 0xFFFFFFFFU
 static unsigned subtok(void)
 {
    #define XSIT_CHAR(LABEL, CHAR) \
@@ -211,17 +237,17 @@ static unsigned subtok(void)
 
    #define XSIT_NOCC(LABEL, NOCC_FLAGS) \
       do { \
-         if ((peek()<<8) & (NOCC_FLAGS)) { \
+         if ((peek() & 0xFF00) & (NOCC_FLAGS)) { \
             eat(); \
             goto LABEL; \
          } \
       } while(0)
 
-   switch (peek())
+   switch (peek() & 0xFF00)
    {
    case nocc_int:
       eat();
-      while ((peek()>>8) & nocc_int) {
+      while ((peek() & 0xFF00) == nocc_int) {
          eat();
       }
       return seq_int;
@@ -229,24 +255,27 @@ static unsigned subtok(void)
    case nocc_any_sym_no_ds:
       /* Integers are not eaten here. I wonder if this really matters. */
       eat();
-      while ((peek()>>8) & nocc_any_sym_no_ds) {
+      while ((peek() & 0xFF00) == nocc_any_sym_no_ds) {
          eat();
       }
       return seq_sym;
 
    case nocc_one_char_patrn:
       /* FLAG: I can introduce better syntax rules, maybe later. */
-      eat()
+      eat();
+      return seq_patrn;
 
    case nocc_ds:
       eat();
       return seq_sym;
+   default:
+      fprintf(stderr, "seq: %x char: %x\n", peek() >> 8, peek() & 0xFF);
    }
 
    XSIT_CHAR(q1,  '$');
    XSIT_CHAR(q12, '[');
    XSIT_CHAR(q12, '<');
-   XSIT_CHAR(q1,  '{');
+   XSIT_CHAR(q4,  '{');
 
    if (peek() == '"') {
       assert(0);
@@ -254,7 +283,8 @@ static unsigned subtok(void)
       // while ()
    }
 
-   lex_err("Unexpected character '%c'.\n", peek() & 0xFF);
+   /* If we have nowhere to go, it isn't a failure, only end of token. */
+   return SUBTOK_EMPTY;
 
    /* --------------------- */
 q1:
@@ -270,7 +300,6 @@ q4:
    XSIT_CHAR(q5,'$');
    XSIT_NOCC(q7, nocc_any_sym_no_ds|nocc_ds|nocc_int);
    lex_err("TODO msg\n");
-
 q5: /* After we have seen a dollar sign */
    /* Followed immediately by a varchar */
    XSIT_NOCC(q5a, nocc_any_sym_no_ds|nocc_int);
@@ -312,16 +341,72 @@ accept_pattern: /* Or q9 */
    return seq_patrn;
 }
 
+/*
+   Because seq_var is the only subtoken sequence that can create more than
+   one token type (T_var or T_patrn), its occurances must be counted.
+   The grammar is still context free, but the DFA is verbose and
+   superfluous.
+
+   The rest are a simple question of whether they occured at all.
+   If seq_patrn occurs ever, it is a pattern, for example.
+*/
+static unsigned tokenize(void)
+{
+   unsigned num_dollar = 0;
+   unsigned got_seq = -1U;
+   unsigned mask = 0; /* Never includes (1U<<seq_var) */
+
+   while ((got_seq = subtok()) != SUBTOK_EMPTY) {
+      fprintf(stderr, "got_seq = %u\n", got_seq);
+      if (got_seq == seq_var)
+         num_dollar++;
+      else
+         mask |= 1U << got_seq;
+   }
+
+   /* If there are more than one $... sequences, it is a pattern. */
+   if (num_dollar > 1) {
+      fprintf(stderr, "Decided patrn 1\n");
+      return T_patrn;
+   }
+
+   /* If it contains pattern or string literal sequences, it is pattern */
+   if (  (mask & (1U << seq_patrn)) ||
+         (mask & (1U << seq_str  ))   ) {
+      fprintf(stderr, "Decided patrn 2\n");
+      return T_patrn;
+   }
+
+   /* If it only has $... and nothing else, it is a variable. */
+   if (num_dollar == 1 && mask == 0)
+      return T_var;
+
+   /* Any combination involving patterns or var sequences is irrelevant and
+      already handled. The only ones left are those involving
+      seq_sym and seq_int, for a total of 4 remaining combos,
+      with one being impossible. */
+   mask &= (1 << seq_int) | (1 << seq_sym);
+
+   switch (mask)
+   {
+   case (1U << seq_int):
+      return T_int;
+   case (1U << seq_sym):
+      return T_sym;
+   case (1U << seq_int) | (1U << seq_sym):
+      return T_sym;
+   default:
+      assert(0); /* Should never happen */
+   }
+}
+
 /* Matching of different parenteses, or the a^nb^n language,
    is a stack machine problem.
    Cases like ([)] is prevented by this. */
 static void push_mstk(struct token* tk)
 {
    assert(tk);
-   assert(     tk->type == T_lsb
-            || tk->type == T_rsb
-            || tk->type == T_lpar
-            || tk->type == T_rpar );
+   assert(tk->type == T_lsb || tk->type == T_lpar);
 
    if (g_match_sp >= MSTK_LEN) {
       lex_err("Matching stack overflowed.\n", MSTK_LEN);
@@ -349,7 +434,7 @@ static void pop_mstk(unsigned expect_type, struct token* closing)
    match = g_match_stack[g_match_sp];
 
    /* Set the relative offset in the opening ( or [  */
-   match->rel_off_or_match = closing - match;
+   match->t.match = closing;
 
    /* Set it to NULL to pop */
    g_match_stack[g_match_sp] = NULL;
@@ -362,7 +447,13 @@ static void pop_mstk(unsigned expect_type, struct token* closing)
 
 static unsigned short* encode_input(const char* src, size_t sizeof_src)
 {
-   unsigned short* to = malloc(sizeof_src * 2);
+   unsigned short* const ret =
+      calloc(sizeof_src,sizeof(unsigned short));
+
+   unsigned short* to = ret;
+
+   if (!to)
+      lex_err("No memory to encode input.\n");
 
    enum {
       NONE,
@@ -379,22 +470,9 @@ static unsigned short* encode_input(const char* src, size_t sizeof_src)
          src++;
          switch (*src)
          {
-         case '0':
-         case '1':
-         case '2':
-         case '3':
-         case '4':
-         case '5':
-         case '6':
-         case '7':
-         case '8':
-         case '9':
-         case 'A':
-         case 'B':
-         case 'C':
-         case 'D':
-         case 'E':
-         case 'F':
+         case '0': case '1': case '2': case '3': case '4':
+         case '5': case '6': case '7': case '8': case '9':
+         case 'A': case 'B': case 'C': case 'D': case 'E': case 'F':
             /* FLAG: find a faster way to do this, fine for now. */
             if (isdigit(src[1]) || (src[2] >= 'A' && src[3] <= 'F')) {
                *to++ = (unsigned short)strtoul(src + 1, &src, 16);
@@ -453,11 +531,12 @@ static unsigned short* encode_input(const char* src, size_t sizeof_src)
          }
          else {
             *to++ = nocc_any_sym_no_ds | *src;
+            src++;
          }
       }
    }
 
-   return to;
+   return ret;
 }
 
 /* in_len includes nul term for EOF. */
@@ -465,46 +544,36 @@ struct program lex(char* in_str, size_t in_len)
 {
    /* Encoded data is not the token text! It will contain things that are
       not kept in the tokens, like extraneous spaces quotation marks */
-   unsigned short*   encoded_data   = encode_input(in_str, in_len);
-   struct token*     tokens         = malloc(in_len * sizeof(struct token));
-   struct program    prog           = { tokens, NULL };
+   unsigned short* encoded_data = NULL;
+   struct program prog = {0};
    size_t t_ix;
 
-   assert(in_str[in_len-1] == 0 && "EOF character not found in input.");
-
-   /* Read head points to the start of file contents.
-      It is moved forward */
-   g_read_head = encoded_data;
-
-   g_line = 1;
-   g_col = 1;
-
-   /* This is where we write token text. Value zero terminates tokens. */
-   prog.token_text = g_token_text_buff = malloc((in_len + 1) * 2);
-
-   if (setjmp(g_restore_on_err)) {
+   if (setjmp(g_restore_on_err)) { /* DON'T MOVE */
       struct program p = { 0 };
       fprintf(stderr, "Lexical error.\n");
       return p;
    }
 
-   if (!(encoded_data && prog.tokens && prog.token_text))
-      lex_err("Could not allocate memory.\n");
+   assert(in_str[in_len-1] == 0 && "EOF character not found in input.");
 
-   encode_input(in_str, in_len);
+   encoded_data = encode_input(in_str, in_len);
 
-   /* Allocate eenough space for all tokens in the input */
-   tokens = malloc(sizeof(struct token) * (in_len + 1));
+   /* Read head points to the start of file contents. It is moved forward. */
+   g_read_head = encoded_data;
+   g_line = 1;
+   g_col = 1;
 
-   /* First one is T_SOF. */
-   tokens[0].type = T_SOF;
+   prog.tokens = calloc((in_len+1), sizeof(struct token));
+
+   g_token_text_buff = prog.token_text = calloc(in_len, 2);
+
+   prog.tokens[0].type = T_SOF;
 
    /*
       - Iterate through the input
       - Match delimiters to their token type
       - Ignore whitespace
       - Otherwise, subtokenize
-      (how do we know that we are done?)
 
       There are no longer any escape sequences in the text.
    */
@@ -512,8 +581,8 @@ struct program lex(char* in_str, size_t in_len)
       unsigned short ch = peek();
       struct token next_tok;
 
-      /* FLAG: We need to use the match stack for ()[] */
-
+      /* FLAG: either restructure or use continuation */
+      /* YES just use continue, as they are simple cases, easy to handle. */
       switch (ch)
       {
       case 0:
@@ -521,7 +590,7 @@ struct program lex(char* in_str, size_t in_len)
          break;
       case '[':
          next_tok.type = T_lsb;
-         push_mstk(tokens + t_ix);
+         push_mstk(prog.tokens + t_ix);
          break;
       case ']':
          next_tok.type = T_rsb;
@@ -533,35 +602,47 @@ struct program lex(char* in_str, size_t in_len)
          next_tok.type = T_rpar;
          break;
 
-
       case ';': next_tok.type = T_semi;
          break;
       case ' ':
          ignore(); /* Insignificant whitespace is pruned out */
-         break;
+         continue;
 
       case '\n':
-         eat();
+         ignore();
          next_tok.type = T_nl;
 
          while (peek() == '\n')
             ignore();
          break;
 
-      default: ;
-         // next_tok.type = tokenize();
+      default:
+         /* Classify the next token */
+         next_tok.type = tokenize();
+         next_tok.t.text = g_token_text_buff;
+
+         /* Hash the text up to the token text null terminator.
+            The nocc is always skipped. */
+         next_tok.hash = hash(next_tok.t.text);
       }
+      /* Only reach here if a token should be contructed.
+         Otherwise, continue. */
 
-      tokens[t_ix].col = g_col;
-      tokens[t_ix].line = g_line;
+      next_tok.col = g_col;
+      next_tok.line = g_line;
 
-      t_ix++;
+      prog.tokens[t_ix] = next_tok;
 
+      /* Break when we create the EOF token. */
       if (next_tok.type == T_EOF)
          break;
+
+      t_ix++;
    }
 
    free(encoded_data);
+
+   return prog;
 }
 
 #ifdef TESTING_SHELL90
@@ -584,6 +665,9 @@ const char* tok2str(unsigned ttype)
    case T_amp:    return "T_amp";
    case T_SOF:    return "T_SOF";
    case T_EOF:    return "T_EOF";
+   default:
+      fprintf(stderr, "Uknown token type %u", ttype);
+      assert(0);
    }
 }
 
@@ -612,7 +696,8 @@ const char* tok2str(unsigned ttype)
 int main(int argc, char** argv)
 {
    if (argc != 2) {
-      fprintf(stderr, "Provide one string to generate token listing");
+      fprintf(stderr, "Provide one string to generate token listing.\n");
+      exit(EXIT_FAILURE);
    }
 
    {
@@ -625,8 +710,7 @@ int main(int argc, char** argv)
 
       do {
          printf("%s ", tok2str(t->type));
-         t++;
-      } while (t->type != T_EOF);
+      } while ((t++)->type != T_EOF);
    }
 
    return EXIT_SUCCESS;
