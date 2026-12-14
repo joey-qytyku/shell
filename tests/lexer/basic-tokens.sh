@@ -1,7 +1,44 @@
 #!/bin/bash
 set -e
 
-source _helper_
+test_string_running=''
+test_string_expect=''
+test_string_got=''
+
+function error_message {
+    echo '=========================[Input string]=========================='
+    echo $test_string_running
+    echo '=========================[  Expected  ]=========================='
+    echo $test_string_expect
+    echo '=========================[    Got     ]=========================='
+    echo $test_string_got
+}
+
+
+# First argument is input string, second is the expect
+function Pass {
+    test_string_running=$1
+    test_string_expect=$2
+    test_string_got=$(./test-lex $1)
+
+    if [[ $? == 1 ]]; then
+        echo 'Test should have passed, but failed
+        error_message
+    fi
+}
+
+# Negative tests don't return any tokens because they fail.
+function Fail {
+    ./test-lex $1
+    test_string_running=$1
+    test_string_expect='Negative test, no output expected'
+    test_string_got='Negative test, no output expected'
+
+    if [[ $? != 1 ]]; then
+        echo 'Test should have failed, but passed'
+        error_message
+    fi
+}
 
 Pass '123' 'T_int'
 

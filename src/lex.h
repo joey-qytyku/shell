@@ -29,14 +29,17 @@
 /* The directory separator */
 #define nocc_ds 0x0800U
 
+/* #define SEQ_MASK */
+/* Maybe turn these into bit flags? */
 enum {
-   seq_var,    /* $ followed by string */
    seq_patrn,  /* nocc_one_char_patrn or pattern subtoken */
    seq_int,    /* Sequence of nocc_int */
    seq_sym,    /* Sequence of nocc_any_sym_no_ds */
-   seq_str     /* String literal. */
+   seq_str,    /* String literal. */
+   seq_var     /* $ followed by string, MUST BE LAST ONE */
 };
 
+/* T_str may be removed later */
 #define T_str    0U     /* Single quote "raw" string, always delimited */
 #define T_sym    1U
 #define T_bar    3U     /* | */
@@ -49,17 +52,22 @@ enum {
 #define T_nl     10U    /* \n+ */
 #define T_semi   11U    /* ; */
 #define T_amp    12U    /* &  No assigned use */
+#define T_int    13U    /*  */
 
 /* Helper tokens, used to simplify error handling */
-#define T_SOF    13U
-#define T_EOF    14U
+#define T_SOF    14U
+#define T_EOF    15U
 
+/* On 32-bit systems this is 12 bytes, on 64-bit it is 16 bytes. */
 struct token {
    unsigned short type:4;
    unsigned short col:12;
    unsigned short line;
-   unsigned       hash; /* Calculated using FNV-style method */
-   unsigned       rel_off_or_match; /* relative */
+   unsigned       hash;
+   union {
+      struct token* match;
+      unsigned short* text;
+   }t;
 };
 
 struct program {
