@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: ISC */
-/* Copyright 2026 Joey Qytyku */
+/* Copyright 2026 Joey Qytyku, Lela Saxton */
 
 #include "shell.h"
+
+#include <assert.h>
+#include <stdio.h>
 
 #if TESTING_PATTERN
    #undef  PATTERN_STAR
@@ -36,20 +39,18 @@ static int match_pattern(const char* e, const char* t)
 
    switch (*e)
    {
-   case Pattern_AbrO: /* Requires at least one option */
+   case '<': /* Requires at least one option */
       {
          int found = 0;
 
-         do {
-            e++;
+         while (*++e != '>' && *e != '\0')
             if (*e == *t)
                found = 1;
-         } while (*e != Pattern_AbrC);
 
-         return found && match_pattern(e + 1, t + 1);
+         return found && *e == '>' && match_pattern(e + 1, t + 1);
       }
 
-   case Pattern_Star:
+   case '*':
       {
          int matched = match_pattern(e + 1, t);
 
@@ -233,9 +234,11 @@ static void test_match_pattern(void)
                    "the quick brown fox") == 1);
 }
 
-int main()
+int main(void)
 {
    test_match_pattern();
+   puts("PASS: all pattern-matching assertions");
+   return 0;
 }
 
 /*

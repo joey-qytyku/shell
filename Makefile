@@ -14,3 +14,14 @@ clean:
 all: build/s90
 
 -include $(DEPS)
+
+build:
+	mkdir -p build
+
+build/test-pattern: src/pattern.c src/shell.h | build
+	$(CC) $(CFLAGS) -DTESTING_PATTERN=1 -Isrc src/pattern.c -o $@
+
+test-pattern: build/test-pattern
+	./build/test-pattern
+
+test: test-pattern
