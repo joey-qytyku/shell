@@ -162,9 +162,9 @@ static unsigned hash(const unsigned short* data)
 static unsigned short peek(void)
 {
    g_peeked_char = *g_read_head;
-   fprintf( stderr, "Peeked character (%x|%c)\n",
-            (g_peeked_char >> 8),
-            (g_peeked_char & 0xFF));
+   // fprintf( stderr, "Peeked character (%x|%c)\n",
+   //          (g_peeked_char >> 8),
+   //          (g_peeked_char & 0xFF));
    return g_peeked_char;
 }
 
@@ -186,9 +186,9 @@ static void eat(void)
    assert(g_peeked_char != '\n');
    assert(g_peeked_char != ' ');
 
-   fprintf( stderr, "Ate character (%x|%c)\n",
-            (g_peeked_char >> 8),
-            g_peeked_char & 0xFF);
+   // fprintf( stderr, "Ate character (%x|%c)\n",
+   //          (g_peeked_char >> 8),
+   //          g_peeked_char & 0xFF);
 
    /* Append the peeked character in the token text buffer. */
    *g_token_text_buff++ = g_peeked_char;
@@ -247,7 +247,7 @@ static unsigned subtok(void)
    {
    case nocc_int:
       eat();
-      while ((peek() & 0xFF00) == nocc_int) {
+      while ((peek() & 0xFF00) & nocc_int) {
          eat();
       }
       return seq_int;
@@ -255,7 +255,7 @@ static unsigned subtok(void)
    case nocc_any_sym_no_ds:
       /* Integers are not eaten here. I wonder if this really matters. */
       eat();
-      while ((peek() & 0xFF00) == nocc_any_sym_no_ds) {
+      while ((peek() & 0xFF00) & nocc_any_sym_no_ds) {
          eat();
       }
       return seq_sym;
@@ -492,6 +492,11 @@ static unsigned short* encode_input(const char* src, size_t sizeof_src)
             break;
          case '^':
             *to++ = (nocc_any_sym_no_ds) | (unsigned)'^';
+            src++;
+            break;
+         case ' ':
+            *to++ = (nocc_any_sym_no_ds) | (unsigned)' ';
+            src++;
             break;
 
          default:
@@ -589,20 +594,28 @@ struct program lex(char* in_str, size_t in_len)
          next_tok.type = T_EOF;
          break;
       case '[':
+         ignore();
          next_tok.type = T_lsb;
          push_mstk(prog.tokens + t_ix);
          break;
       case ']':
+         ignore();
+         pop_mstk(T_lsb, prog.tokens + t_ix);
          next_tok.type = T_rsb;
          break;
       case '(':
+         ignore();
          next_tok.type = T_lpar;
          break;
       case ')':
+         ignore();
+         pop_mstk(T_lpar, prog.tokens + t_ix);
          next_tok.type = T_rpar;
          break;
 
-      case ';': next_tok.type = T_semi;
+      case ';':
+         ignore();
+         next_tok.type = T_semi;
          break;
       case ' ':
          ignore(); /* Insignificant whitespace is pruned out */
@@ -651,6 +664,7 @@ const char* tok2str(unsigned ttype)
 {
    switch (ttype)
    {
+   case T_int:    return "T_int";
    case T_str:    return "T_str";
    case T_sym:    return "T_sym";
    case T_bar:    return "T_bar";
@@ -709,8 +723,8 @@ int main(int argc, char** argv)
       }
 
       do {
-         printf("%s ", tok2str(t->type));
-      } while ((t++)->type != T_EOF);
+         printf("%s", tok2str(t->type));
+      } while ((t++)->type != T_EOF && putchar(' '));
    }
 
    return EXIT_SUCCESS;

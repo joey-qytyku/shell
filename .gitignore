@@ -4,3 +4,4 @@ a.out
 *.dll
 *.obj
 .DS_Store
+*.dSYM/
