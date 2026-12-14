@@ -123,7 +123,7 @@ static struct token* g_match_stack[MSTK_LEN] = {0};
 /* The SP wraps back to -1U when stack is empty.
    We check for this BEFORE pop, and check that it isn't equal to MSTK_LEN
    before push. */
-static unsigned g_match_sp = -1U;
+static unsigned g_match_sp = 0xFFFFFFFFU;
 
 /* FLAG: I should add 1 to the column, because eating only occurs
    if lexing is okay. */
@@ -212,7 +212,7 @@ static void ignore(void)
       double eat, or eat/ignore. */
    assert(g_peeked_char != 0);
 
-   fprintf(stderr, "Ignoring %c", g_peeked_char & 0xFF);
+   fprintf(stderr, "Ignoring %c\n", g_peeked_char & 0xFF);
 
    if (g_peeked_char == '\n') {
       g_line++;
@@ -278,9 +278,12 @@ static unsigned subtok(void)
    XSIT_CHAR(q4,  '{');
 
    if (peek() == '"') {
-      assert(0);
-      ignore(); /* Don't add to the token */
-      // while ()
+      ignore();
+      while (peek() != '"') {
+         eat();
+      }
+      ignore(); /* Maybe add error checking for run off string? */
+      return seq_str;
    }
 
    /* If we have nowhere to go, it isn't a failure, only end of token. */
@@ -405,14 +408,14 @@ static unsigned tokenize(void)
    Cases like ([)] is prevented by this. */
 static void push_mstk(struct token* tk)
 {
-   assert(tk);
-   assert(tk->type == T_lsb || tk->type == T_lpar);
+   // assert(tk);
+   // assert(tk->type == T_lsb || tk->type == T_lpar);
 
-   if (g_match_sp >= MSTK_LEN) {
-      lex_err("Matching stack overflowed.\n", MSTK_LEN);
-   }
-
-   g_match_stack[g_match_sp++] = tk;
+   // if (g_match_sp >= MSTK_LEN) {
+   //    lex_err("Matching stack overflowed.\n", MSTK_LEN);
+   // }
+   // g_match_sp++;
+   // g_match_stack[g_match_sp] = tk;
 }
 
 /*
@@ -420,29 +423,31 @@ static void push_mstk(struct token* tk)
    For example, pop_mstk(T_lpar) means we expect to close a () block.
 
    `closing` is a pointer to the closing token in the token list.
+
+   FLAG: return a value, let the lexer give more contextual info.
 */
-static void pop_mstk(unsigned expect_type, struct token* closing)
+static struct token* pop_mstk(void)
 {
-   struct token* match;
+   // struct token* match;
 
-   /* If stack is empty, error. */
-   if (g_match_sp == UINT_MAX) {
-      lex_err("Balance error\n");
-   }
+   // /* If stack is empty, error. */
+   // if (g_match_sp == UINT_MAX) {
+   //    lex_err("Balance error\n");
+   // }
 
-   /* The closing ] or ) matches with top of the stack. */
-   match = g_match_stack[g_match_sp];
+   // g_match_sp--;
 
-   /* Set the relative offset in the opening ( or [  */
-   match->t.match = closing;
+   // match = g_match_stack[g_match_sp];
+   // match->t.match = closing;
 
-   /* Set it to NULL to pop */
-   g_match_stack[g_match_sp] = NULL;
-   g_match_sp--;
+   // if (match->type != expect_type) {
+   //    lex_err("Incorrect closing character\n");
+   // }
 
-   if (match->type != expect_type) {
-      lex_err("Incorrect closing character\n");
-   }
+   // /* Set it to NULL to pop */
+   // g_match_stack[g_match_sp] = NULL;
+
+   // return match;
 }
 
 static unsigned short* encode_input(const char* src, size_t sizeof_src)
@@ -500,7 +505,7 @@ static unsigned short* encode_input(const char* src, size_t sizeof_src)
             break;
 
          default:
-            lex_err("Unrecognized escape %c", *src & 0xFF);
+            lex_err("Unrecognized escape ^%c\n", *src & 0xFF);
          }
          break;
 
@@ -594,23 +599,28 @@ struct program lex(char* in_str, size_t in_len)
          next_tok.type = T_EOF;
          break;
       case '[':
-         ignore();
-         next_tok.type = T_lsb;
-         push_mstk(prog.tokens + t_ix);
-         break;
+         // ignore();
+         // next_tok.type = T_lsb;
+         // push_mstk(prog.tokens + t_ix);
+         // break;
       case ']':
-         ignore();
-         pop_mstk(T_lsb, prog.tokens + t_ix);
-         next_tok.type = T_rsb;
-         break;
+         // ignore();
+         // if (pop_mstk(prog.tokens + t_ix)->type != T_lsb) {
+         //    lex_err("Incorrect closing character for ']'.\n");
+         // }
+         // next_tok.type = T_rsb;
+         // break;
       case '(':
-         ignore();
-         next_tok.type = T_lpar;
-         break;
+         // ignore();
+         // if (pop_mstk(prog.tokens + t_ix)->type != T_lsb) {
+         //    lex_err("Incorrect closing character for ''.\n");
+         // }
+         // next_tok.type = T_lpar;
+         // break;
       case ')':
-         ignore();
-         pop_mstk(T_lpar, prog.tokens + t_ix);
-         next_tok.type = T_rpar;
+         // ignore();
+         // pop_mstk(T_lpar, prog.tokens + t_ix);
+         // next_tok.type = T_rpar;
          break;
 
       case ';':

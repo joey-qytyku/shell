@@ -1,5 +1,7 @@
 # Semantics
 
+> Many of these features are not yet implemented, but are the intended semantics of the language.
+
 ## Expressions, tokens, values, functions
 
 Shell/90 is token and expression based, and has a complicated set of rules about how they are evaluated. It is essentially like lisp but without required parentheses.
@@ -53,6 +55,12 @@ The following comparison commands take two expressions.
 * `gt`:  `>`
 * `gte`: `>=`
 
+There is also arithmetic:
+* add
+* sub
+* mul
+* div
+* mod
 
 ## Conditionals
 
@@ -64,10 +72,16 @@ The following are supported:
 * `while`
 * `case`
 
-Shell/90 use redundant syntax and cannot have the dangling if problem.
+Shell/90 uses redundant syntax and cannot have the dangling if problem.
 
 ### if-statements
 
 ```
-if cond
+if expr (
+    ...
+) elif expr (
+    ...
+) else (
+    ...
+)
 ```

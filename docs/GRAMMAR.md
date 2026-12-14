@@ -1,10 +1,8 @@
 # Shell/90 grammar
 
-> TODO: switch to EBNF style.
+This is the conceptual token grammar of Shell/90. It is not meant to be used by lexer or parser generation software. The source code is the authoritative source on the expected behavior.
 
-This is the conceptual token grammar of Shell/90. It is not meant to be used by lexer or parser generation software. The original BNF style is used because it has more equivalency to the implementation.
-
-Shell/90 is based on classifying subtokens using a context free grammar. That means a DFA with a stack can process all of it. They are regular languages, but a pushdown automaton is more efficient.
+Shell/90 is based on classifying subtokens and assembling them into the final tokens.
 
 ## Terminals and Delimiters
 
@@ -27,10 +25,10 @@ Shell/90 ignores vertical whitespace if not escaped. None of the rules match dir
 <QM>   ::= "\x19" ;  '?'
 <SEMI> ::= "\x1A" ;  ';'
 <EOF>  ::= "\x00"
-<DOLLAR> ::= ; TODO
+<DOLLAR> ::= '$'
 ```
 
-All unescaped whitespace
+All unescaped whitespace is ignored. Escaping causes any character to be a ch-sym if the escape sequence is valid.
 
 ## Character classes
 
@@ -38,8 +36,6 @@ These rules are for single characters. The basic rules are the least strict ones
 
 Chars that can only form `T_SYM`, note the minus. This is a regular definition, but is platform-dependent.
 
-> This does not include integers.
-> FLAG: DO THAT!
 ```
 <ch-only-sym> ::= [\x20-\x7E\x80-xFF] - <ch-dirsep>
 ```
@@ -96,5 +92,3 @@ Single-character alternations can have ranges using the `;` character. For examp
 <alt-chars> ::= <LAB> <st-sym> <RAB>
 <st-patrn>  ::= <pattern-strs> | <pattern-chars>
 ```
-
-> Single-character delimiters are significant to the grammar, though. Not because they are delimiters in patterns, but because they can either be literal or not. By default, they should be non-literal. The grammar itself technically ignores whitespace except newlines.
